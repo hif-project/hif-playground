@@ -16,11 +16,13 @@ By the end you will have:
 - `verilog2hif`, `hif2verilog` and `muffin` on your `PATH`.
 - Icarus Verilog, to simulate: `iverilog` and `vvp`.
 
-If you have not built the tools yet, follow [docs/full-stack.md](../../docs/full-stack.md), including `hif-muffin`. Install the simulator with:
+If you have not built the tools yet, follow [docs/full-stack.md](../../docs/full-stack.md), including `hif-muffin` (on macOS, see [Running on macOS](#running-on-macos)). Install the simulator with:
 
 ```sh
 sudo apt install iverilog
 ```
+
+> **macOS:** different. Install it with `brew install icarus-verilog`.
 
 Check that everything is found:
 
@@ -29,6 +31,8 @@ which verilog2hif hif2verilog muffin iverilog vvp
 ```
 
 If a tool complains about `libhif.so`, add the `hif-core` build to the loader path (see [and2, step 0](../and2/README.md#step-0-set-up-the-shell)).
+
+> **macOS:** different. Skip this hint: the library is `libhif.dylib` and the tools find it by themselves.
 
 ## The idea in one picture
 
@@ -139,6 +143,8 @@ Why it is written this way: `muffin` finds fault locations in assignments. Writi
 
 ## Step 0: set up
 
+> **macOS:** same as Linux.
+
 Work from this directory, and keep every generated file in `work/`:
 
 ```sh
@@ -148,6 +154,8 @@ mkdir -p work
 
 ## Step 1: Verilog to HIF
 
+> **macOS:** same as Linux.
+
 ```sh
 verilog2hif -o work/alu4 alu4.v
 ```
@@ -155,6 +163,8 @@ verilog2hif -o work/alu4 alu4.v
 `-o work/alu4` is the output name without extension. The tool writes `work/alu4.hif.xml`.
 
 ## Step 2: list the faults
+
+> **macOS:** same as Linux, but check the order of the ids: see the note below.
 
 ```sh
 muffin work/alu4.hif.xml --list-faults work/faults.json
@@ -253,7 +263,17 @@ You can check any id yourself:
 grep -B2 -A6 '"id": 31,' work/faults.json
 ```
 
+> **Check the order of your ids.** `verilog2hif` does not always write the signals in the same order: on macOS, running it again on the same `alu4.v` sometimes puts `zero` before `result` (4 runs out of 10 in our test; not yet checked on Linux). `muffin` numbers the faults in that order, so in those runs `zero` is 31 and 32 and `result` is 33 to 40. Check with:
+>
+> ```sh
+> grep '"signal"' work/faults.json | uniq -c
+> ```
+>
+> It must list `sum`, `diff`, `full`, `result`, `zero`, `carry` in this order. If `zero` comes before `result`, run step 1 again: the ids in the rest of this README, and in the demo of step 6, assume the order shown above.
+
 ## Step 3: instrument the design
+
+> **macOS:** same as Linux.
 
 ```sh
 muffin work/alu4.hif.xml --instrument -o work/alu4_instrumented.hif.xml
@@ -270,6 +290,8 @@ The activation port has been added to the design and every location has been rew
 
 ## Step 4: back to Verilog
 
+> **macOS:** same as Linux.
+
 `hif2verilog` leaves intermediate dumps in the current directory, so run it from inside `work/` to keep them out of the source tree:
 
 ```sh
@@ -281,6 +303,8 @@ cd ..
 The result is `work/generated/alu4.v`.
 
 ## Step 5: look at what changed
+
+> **macOS:** same as Linux.
 
 ```sh
 grep -c muffinMutPort work/generated/alu4.v
@@ -349,6 +373,8 @@ Two things in the generated file will look different from your source, and both 
 - The intermediate wires `sum`, `diff` and `full` were folded into each `always` block by the frontend, so the same logic appears three times, once per output. The three copies compute the same values, and the same fault id forces the same bit in all of them.
 
 ## Step 6: run the fault campaign
+
+> **macOS:** same as Linux.
 
 [tb.v](tb.v) is the testbench. It instantiates the generated, instrumented ALU as the design under test, and computes the correct answer by itself with a separate model written in the testbench, so the check does not depend on the design. It does four things:
 
@@ -457,6 +483,8 @@ flowchart LR
 
 ## Step 7: see a weak test fail
 
+> **macOS:** same as Linux.
+
 Fault coverage depends on the vectors you apply, not only on the design. Run the campaign again with only the first 256 vectors. Since `op` is the top 3 bits of the vector, these are all the ADD vectors and nothing else:
 
 ```sh
@@ -534,7 +562,19 @@ flowchart LR
 
 Everything in `work/` is generated and can be deleted. Git ignores it.
 
+## Running on macOS
+
+Tested on Apple Silicon with AppleClang (Xcode Command Line Tools) and Homebrew. The steps are the same as on Linux, with these differences.
+
+Notes:
+
+- Install Icarus Verilog with `brew install icarus-verilog`.
+- Skip the `libhif.so` hint: the library is `hif-core/build/libhif.dylib` and the tools find it by themselves.
+- Every other command works as written, and the outputs are the ones shown above.
+
 ## Clean up
+
+> **macOS:** same as Linux.
 
 ```sh
 rm -rf work

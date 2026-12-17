@@ -19,8 +19,10 @@ That repository also has a firmware, testbenches for Verilator and Icarus, and M
 
 ## What you need
 
-- `verilog2hif`, `hif2verilog` and `muffin` on your `PATH` (see [docs/full-stack.md](../../docs/full-stack.md)).
-- Icarus Verilog (`iverilog`), used to check the generated Verilog.
+- `verilog2hif`, `hif2verilog` and `muffin` on your `PATH` (see [docs/full-stack.md](../../docs/full-stack.md); on macOS, see [Running on macOS](#running-on-macos)).
+- Icarus Verilog (`iverilog`), used to check the generated Verilog: `sudo apt install iverilog`.
+
+> **macOS:** different. Install Icarus Verilog with `brew install icarus-verilog`.
 
 ## The design
 
@@ -68,6 +70,8 @@ Two details matter for what follows:
 
 ## Step 0: set up
 
+> **macOS:** same as Linux.
+
 Work from this directory, and keep generated files in `work/`:
 
 ```sh
@@ -77,6 +81,8 @@ mkdir -p work
 
 ## Step 1: Verilog to HIF
 
+> **macOS:** same as Linux.
+
 ```sh
 verilog2hif -o work/rv32i mini_rv32i.v
 ```
@@ -84,6 +90,8 @@ verilog2hif -o work/rv32i mini_rv32i.v
 This works on the first try, even though the design has a function, a task, arrays and an `integer` loop. The tool writes `work/rv32i.hif.xml`.
 
 ## Step 2: list the faults
+
+> **macOS:** same as Linux.
 
 ```sh
 muffin work/rv32i.hif.xml --list-faults work/faults.json
@@ -139,7 +147,13 @@ grep -c '"signal": "pc"' work/faults.json
 
 This prints `640`. The `pc` is the most faulted signal because it is assigned in 10 different places (one per instruction kind), and each place is 32 bits wide: 10 x 32 x 2 = 640.
 
-Note that `muffin` counts the register file `x` by the width of one register, 32 bits, so `x` contributes 512 faults. It does not count one per register.
+Note that `muffin` counts the register file `x` by the width of one register, 32 bits, so `x` contributes 512 faults. It does not count one per register. The same holds for the data memory `dmem`: 64 faults, not one pair per word.
+
+To check every number of the diagram at once:
+
+```sh
+grep -o '"signal": "[^"]*"' work/faults.json | sort | uniq -c | sort -rn
+```
 
 Compare with the ALU of the previous example:
 
@@ -153,6 +167,8 @@ Compare with the ALU of the previous example:
 For the ALU, exhaustive testing was easy. For a CPU it is impossible, so a real fault campaign runs a **test program** on every faulty version of the core and compares the outcome with the fault-free run. That is why this example, in the original repository, comes with a firmware.
 
 ## Step 3: instrument the design
+
+> **macOS:** same as Linux.
 
 ```sh
 muffin work/rv32i.hif.xml --instrument -o work/rv32i_instrumented.hif.xml
@@ -190,6 +206,8 @@ flowchart LR
 
 ## Step 4: back to Verilog
 
+> **macOS:** same as Linux.
+
 ```sh
 cd work
 hif2verilog rv32i_instrumented.hif.xml -D generated
@@ -199,6 +217,8 @@ cd ..
 The tool reports success and writes `work/generated/mini_rv32i.v`. This is where the example stops being green.
 
 ## Step 5: try to compile the result
+
+> **macOS:** same as Linux.
 
 First, check that the original design is valid. It is:
 
@@ -212,6 +232,8 @@ This prints `0`. Now the regenerated one:
 ```sh
 iverilog -o /dev/null work/generated/mini_rv32i.v
 ```
+
+The output starts with:
 
 ```text
 work/generated/mini_rv32i.v:23: warning: Extra digits given for sized binary constant.
@@ -243,7 +265,7 @@ cd ..
 iverilog -o /dev/null work/golden/mini_rv32i.v
 ```
 
-It fails in the same way, with `muffin` out of the chain. The problem is in `hif2verilog`, which cannot write memory arrays.
+It fails in the same way (on line 22, because without `muffinMutPort` the file has one line less), with `muffin` out of the chain. The problem is in `hif2verilog`, which cannot write memory arrays.
 
 ```mermaid
 flowchart LR
@@ -295,7 +317,27 @@ flowchart LR
 - The fault list of a CPU is large and dominated by control and data paths, so a campaign needs a test program, not an exhaustive loop.
 - The backend does not support memory arrays yet, which blocks simulating this core. Until it does, designs that use memories, or a register file, can be listed and instrumented but not simulated through this flow.
 
+## Files created
+
+- `work/rv32i.hif.xml`: the CPU in HIF.
+- `work/faults.json`: the 2248 faults.
+- `work/rv32i_instrumented.hif.xml`: the instrumented CPU.
+- `work/generated/mini_rv32i.v` and `work/golden/mini_rv32i.v`: the regenerated Verilog, with and without faults. Neither compiles.
+
+Everything in `work/` is generated and can be deleted. Git ignores it.
+
+## Running on macOS
+
+Tested on Apple Silicon with AppleClang (Xcode Command Line Tools) and Homebrew. The steps are the same as on Linux, with these differences.
+
+Notes:
+
+- Install Icarus Verilog with `brew install icarus-verilog`.
+- Every other command works as written, and the outputs are the ones shown above, including the errors of step 5.
+
 ## Clean up
+
+> **macOS:** same as Linux.
 
 ```sh
 rm -rf work

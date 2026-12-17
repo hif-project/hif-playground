@@ -56,7 +56,7 @@ flowchart LR
 
 ## What you need
 
-- A Linux machine.
+- A Linux machine. macOS also works, see [Running on macOS](#running-on-macos).
 - The two tools of the stack built and runnable: `verilog2hif` (from `hif-frontend`) and `hif2verilog` (from `hif-backend`). Both need `hif-core` to be built first.
 
 If you have not built them yet, follow [docs/full-stack.md](../../docs/full-stack.md) up to the end of "Make the tools available", then come back here.
@@ -93,6 +93,8 @@ flowchart LR
 
 ## Step 0: set up the shell
 
+> **macOS:** different. Skip the `LD_LIBRARY_PATH` line: the library is `libhif.dylib` and the tools find it by themselves.
+
 Work from this directory:
 
 ```sh
@@ -121,12 +123,14 @@ Both `export` lines only last for the current terminal. Run them again in every 
 
 ## Step 1: Verilog to HIF
 
+> **macOS:** same as Linux.
+
 ```sh
 verilog2hif and2.v -o and2.hif.xml
 ```
 
 - `and2.v` is the input file.
-- `-o and2.hif.xml` is the name of the output file.
+- `-o and2.hif.xml` is the name of the output file. The extension is optional: `-o and2` writes the same `and2.hif.xml`, which is the form the other examples use.
 
 The tool prints a long log. The lines to look for are the first and the last ones:
 
@@ -153,7 +157,8 @@ flowchart TB
     ent --> pa["PORT a<br/>IN"]
     ent --> pb["PORT b<br/>IN"]
     ent --> py["PORT y<br/>OUT"]
-    con --> as["ASSIGN<br/>y = ..."]
+    con --> st["STATETABLE<br/>sensitive to a, b"]
+    st --> as["ASSIGN<br/>y = ..."]
     as --> ex["EXPRESSION<br/>operator #38;"]
     ex --> ea["a"]
     ex --> eb["b"]
@@ -170,9 +175,11 @@ flowchart TB
     class du,view core
     class ent,con mu
     class pa,pb,py file
-    class as,ex be
+    class st,as,ex be
     class ea,eb neutral
 ```
+
+The `ASSIGN` is not directly in `CONTENTS`: `verilog2hif` turns every `assign` into a small process, a `STATETABLE` that runs when `a` or `b` changes. That is why step 2 gives back an `always` block instead of an `assign`.
 
 How the tree maps to the Verilog you wrote:
 
@@ -180,7 +187,7 @@ How the tree maps to the Verilog you wrote:
 flowchart LR
     m["module and2"] --> du["DESIGNUNIT"]
     ports["input a, input b<br/>output y"] --> ports2["ENTITY with 3 PORT"]
-    asg["assign y = a #38; b"] --> asg2["ASSIGN with EXPRESSION"]
+    asg["assign y = a #38; b"] --> asg2["STATETABLE with<br/>ASSIGN and EXPRESSION"]
     classDef core fill:#7cb7ff,stroke:#1d4ed8,stroke-width:2px,color:#111
     classDef fe fill:#6ee7a0,stroke:#15803d,stroke-width:2px,color:#111
     classDef be fill:#fdba74,stroke:#c2410c,stroke-width:2px,color:#111
@@ -198,12 +205,16 @@ flowchart LR
 You can find the main elements quickly:
 
 ```sh
-grep -nE "DESIGNUNIT|PORT |ASSIGN|EXPRESSION" and2.hif.xml
+grep -nE "<(DESIGNUNIT|PORT|ASSIGN|EXPRESSION)[ >]" and2.hif.xml
 ```
+
+It prints six lines: the `DESIGNUNIT`, the three `PORT`s, the `ASSIGN` and the `EXPRESSION`.
 
 Everything else in the file is detail about types and source positions.
 
 ## Step 2: HIF to Verilog
+
+> **macOS:** same as Linux.
 
 ```sh
 hif2verilog and2.hif.xml -D generated
@@ -212,10 +223,11 @@ hif2verilog and2.hif.xml -D generated
 - `and2.hif.xml` is the input HIF file.
 - `-D generated` is the output **directory**. The tool creates it if it does not exist. Note that this tool uses `-D` for the directory; it has no `-o` option, and passing it fails with `Not allowed usage or not available option`.
 
-The log ends with:
+The last lines of the log are:
 
 ```text
 INFO: Code generation completed.
+INFO:  -- Command "hif2verilog -D generated and2.hif.xml " Done --
 ```
 
 ### Look at the result
@@ -256,6 +268,7 @@ flowchart LR
 
 - The ports are unchanged: `a` and `b` in, `y` out.
 - The continuous `assign` became an `always @( a, b )` block that updates `y` whenever `a` or `b` changes. That is why `y` is now declared `reg` instead of `wire`.
+- `y` is assigned with `<=`. The backend writes every `always` block this way, even a combinational one like this, where `=` is more common. The result is the same.
 - The header comment says the file was generated.
 
 This difference is expected. The backend regenerates the design from the HIF tree, not from your original text, so the formatting and constructs are its own.
@@ -292,7 +305,18 @@ flowchart LR
 
 The two `HIF2VERILOG_*` files are by-products you can ignore. Git ignores all of the generated files.
 
+## Running on macOS
+
+Tested on Apple Silicon with AppleClang (Xcode Command Line Tools) and Homebrew. The steps are the same as on Linux, with these differences.
+
+Notes:
+
+- Skip the `LD_LIBRARY_PATH` line in step 0. The library is built as `hif-core/build/libhif.dylib` (not `libhif.so`) and the tools find it by themselves.
+- Every other command works as written, and the outputs are the ones shown above.
+
 ## Clean up
+
+> **macOS:** same as Linux.
 
 ```sh
 rm -rf generated *.hif *.hif.xml

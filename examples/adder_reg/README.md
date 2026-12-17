@@ -72,7 +72,7 @@ flowchart LR
 
 - `vhdl2hif`, `verilog2hif` (from `hif-frontend`), `hif2vhdl` and `hif2verilog` (from `hif-backend`) on your `PATH`.
 
-All four are built by [docs/full-stack.md](../../docs/full-stack.md); `muffin` is not needed here. No simulator is needed either: the stack has no VHDL simulator, so this example checks its results by reading them.
+All four are built by [docs/full-stack.md](../../docs/full-stack.md) (on macOS, see [Running on macOS](#running-on-macos)); `muffin` is not needed here. No simulator is needed either: the stack has no VHDL simulator, so this example checks its results by reading them.
 
 ## The design
 
@@ -117,6 +117,8 @@ flowchart LR
 
 ## Step 0: set up
 
+> **macOS:** different. Skip the `libhif.so` hint: the library is `libhif.dylib` and the tools find it by themselves.
+
 Work from this directory:
 
 ```sh
@@ -132,6 +134,8 @@ which vhdl2hif verilog2hif hif2vhdl hif2verilog
 If a tool complains about `libhif.so`, add the `hif-core` build to the loader path (see [and2, step 0](../and2/README.md#step-0-set-up-the-shell)).
 
 ## Step 1: VHDL to HIF
+
+> **macOS:** same as Linux.
 
 ```sh
 vhdl2hif adder_reg.vhd -o adder_reg.hif.xml
@@ -150,7 +154,7 @@ The options are the same as `verilog2hif`'s: the input file, and `-o` for the ou
 grep -nE "<(PORT|SIGNAL|STATETABLE|GLOBALACTION)[ >]" adder_reg.hif.xml
 ```
 
-Besides the seven `PORT`s and the three `SIGNAL`s, you find the two halves of the architecture stored in two different places:
+It prints twelve lines. Besides the seven `PORT`s and the three `SIGNAL`s, you find the two halves of the architecture stored in two different places:
 
 ```mermaid
 flowchart LR
@@ -187,15 +191,18 @@ Keep this in mind for step 4: `verilog2hif` does not use `GLOBALACTION`. It rewr
 
 ## Step 2: HIF to VHDL
 
+> **macOS:** same as Linux.
+
 ```sh
 hif2vhdl adder_reg.hif.xml -D generated
 ```
 
-Like `hif2verilog`, it takes `-D` for the output directory. The log ends with:
+Like `hif2verilog`, it takes `-D` for the output directory. The last lines of the log are:
 
 ```text
 [HIF2VHDL] ... - INFO: Generating VHDL code for unit adder_reg.
 [HIF2VHDL] ... - INFO: Code generation completed.
+[HIF2VHDL] ... - INFO:  -- Command "hif2vhdl -D generated adder_reg.hif.xml " Done --
 ```
 
 ### Look at the result
@@ -212,16 +219,19 @@ It is the same design, with a few changes of spelling:
 | -------- | --------- |
 | `signal p : std_logic;` | `signal p: std_logic := 'U';` |
 | `s_nxt <= p xor cin;` | `s_nxt <= cin xor p;` |
+| `c_nxt <= (a and b) or (p and cin);` | `c_nxt <= (a and b) or (cin and p);` |
 | `elsif rising_edge(clk) then` | `ELSIF ieee.std_logic_1164.rising_edge(clk) THEN` |
 
 - Every signal gets an explicit initial value, `'U'` ("uninitialized"). It is the default VHDL would use anyway, so nothing changes.
 - The operands of `xor` and `and` may be swapped. The operations are commutative, so nothing changes either.
 - `rising_edge` is written with the full name of the package it comes from.
-- Keywords are in upper case. VHDL does not care.
+- Some keywords are in upper case (`ENTITY`, `PROCESS`, `IF`...), others in lower case (`signal`, `xor`...). VHDL does not care.
 
 The concurrent assignments are still concurrent assignments, and the process still has its name, `regs`.
 
 ## Step 3: HIF to Verilog
+
+> **macOS:** same as Linux.
 
 The same HIF file can be written as Verilog:
 
@@ -291,10 +301,13 @@ flowchart LR
 - Each **concurrent assignment** becomes a continuous `assign`, and the signals it drives become `wire`s.
 - The **clocked process** needs more work. VHDL has no edges in a sensitivity list: the process wakes up on any change of `clk` and tests the edge in its body with `rising_edge(clk)`. Verilog does the opposite: the edge goes in the sensitivity list. So `hif2verilog` moves the edges there (`posedge clk`, and `posedge rst` for the asynchronous reset) and the `elsif rising_edge(clk)` branch becomes a plain `else`.
 - `sum` and `cout` are now `output reg`, because a process assigns them.
+- The reset is tested with `rst === 1'b1`. Here `===` works like `==`.
 
 Both directions from VHDL work. If you have Icarus Verilog, you can simulate the generated Verilog to check its behavior: that is how `hif-regression` tests VHDL designs, since it has no VHDL simulator either.
 
 ## Step 4: Verilog back to VHDL
+
+> **macOS:** same as Linux.
 
 Now go the other way. Take the Verilog you just generated, translate it into HIF, and write it as VHDL. Use a different output directory, so you do not overwrite the result of step 2:
 
@@ -328,6 +341,8 @@ ARCHITECTURE behav OF adder_reg IS
 
 This is **not valid VHDL**. A plain `variable` can only be declared inside a process or a subprogram; in the declarative part of an architecture VHDL only allows a `shared variable`. Any VHDL compiler or simulator rejects the file.
 
+The rest of the file also differs from step 2, because the design went through Verilog first: the process `regs` is now `process_0`, the architecture `rtl` is now `behav`, and the clock edge is written `clk'event and (clk = '1')`.
+
 ### Where does it come from?
 
 ```mermaid
@@ -354,7 +369,13 @@ flowchart LR
 
 That HIF is fine for Verilog. `hif2vhdl` then prints the variables where they stand, at the level of the architecture, where VHDL does not accept them. So the failing stage is `hif2vhdl`, in `hif-backend`. It is tracked upstream as [hif-backend#94](https://github.com/hif-project/hif-backend/issues/94).
 
-Do not use `vhdl2hif` as a judge here. It is more tolerant than the VHDL standard and reads this file back without complaints, so "it reparses" does not mean "it is valid VHDL".
+Do not use `vhdl2hif` as a judge here. It is more tolerant than the VHDL standard and reads this file back without complaints, so "it reparses" does not mean "it is valid VHDL". Try it:
+
+```sh
+vhdl2hif generated/from-verilog/src/adder_reg.vhd -o check
+```
+
+It ends with `HIF translation has been completed.`, even though the file is invalid. The clean up below removes `check.hif.xml`.
 
 The problem has a 12-line input that reproduces it: see [Reproducing Problems](../../docs/reproducing-problems.md#backend-verilog-to-vhdl-declares-variables-in-the-architecture).
 
@@ -424,7 +445,18 @@ flowchart LR
 
 Git ignores all of the generated files.
 
+## Running on macOS
+
+Tested on Apple Silicon with AppleClang (Xcode Command Line Tools) and Homebrew. The steps are the same as on Linux, with these differences.
+
+Notes:
+
+- Skip the `libhif.so` hint in step 0: the library is `hif-core/build/libhif.dylib` and the tools find it by themselves.
+- Every other command works as written, and the outputs are the ones shown above, including the invalid VHDL of step 4.
+
 ## Clean up
+
+> **macOS:** same as Linux.
 
 ```sh
 rm -rf generated *.hif *.hif.xml
